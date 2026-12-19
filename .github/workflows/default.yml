@@ -45,6 +45,7 @@ on:
         type: string
         default: >-
           -d:sonar.exclusions='**/obj/**,**/bin/**'
+          -d:sonar.coverage.exclusions='.*/**/*'
       timeout-minutes:
         description: The maximum time in minutes to allow the job to run. Default is 15 minutes.
         required: false
