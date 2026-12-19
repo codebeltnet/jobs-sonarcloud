@@ -45,6 +45,17 @@ on:
         type: string
         default: >-
           -d:sonar.exclusions='**/obj/**,**/bin/**'
+          -d:sonar.coverage.exclusions='.*/**/*'
+      branch:
+        description: Optional branch name to attribute the analysis to (sonar.branch.name). Omit to retain automatic branch and pull request detection. Default is an empty string.
+        required: false
+        type: string
+        default: ''
+      revision:
+        description: Optional commit SHA to attribute the analysis to (sonar.scm.revision). Omit to retain automatic detection. Default is an empty string.
+        required: false
+        type: string
+        default: ''
       timeout-minutes:
         description: The maximum time in minutes to allow the job to run. Default is 15 minutes.
         required: false
@@ -80,6 +91,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
+      - name: Validate analysis identity
+        if: ${{ inputs.branch != '' || inputs.revision != '' }}
+        shell: pwsh
+        env:
+          INPUT_BRANCH: ${{ inputs.branch }}
+          INPUT_REVISION: ${{ inputs.revision }}
+          INPUT_PARAMETERS: ${{ inputs.parameters }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $identities = @(
+            @{ Input = 'branch'; Value = $env:INPUT_BRANCH; Conflicts = 'sonar\.(?:branch\.name|pullrequest\.(?:key|branch|base))' }
+            @{ Input = 'revision'; Value = $env:INPUT_REVISION; Conflicts = 'sonar\.scm\.revision' }
+          )
+          foreach ($identity in $identities) {
+            if ([string]::IsNullOrEmpty($identity.Value)) { continue }
+            # The value is single-quoted when composed, so only a quote could break out; whitespace is never valid in a branch or SHA.
+            if ($identity.Value -match "['\s\p{Cc}]") {
+              Write-Host "::error::The $($identity.Input) input cannot contain whitespace, control characters or single quotes. Supply a plain branch name or commit SHA."
+              exit 1
+            }
+            if ($env:INPUT_PARAMETERS -match "(?i)($($identity.Conflicts))['""]?\s*=") {
+              Write-Host "::error::The $($identity.Input) input conflicts with $($Matches[1]) in the parameters input. Remove the property from parameters or omit $($identity.Input)."
+              exit 1
+            }
+          }
+
       - name: Checkout
         if: ${{ inputs.ref == '' }}
         uses: codebeltnet/git-checkout@v1
@@ -109,7 +146,10 @@ jobs:
           projectKey: ${{ inputs.projectKey }}
           version: ${{ inputs.version }}
           host: ${{ inputs.host }}
-          parameters: ${{ inputs.parameters }}
+          parameters: >-
+            ${{ inputs.branch != '' && format('-d:sonar.branch.name=''{0}''', inputs.branch) || '' }}
+            ${{ inputs.revision != '' && format('-d:sonar.scm.revision=''{0}''', inputs.revision) || '' }}
+            ${{ inputs.parameters }}
           coverage-mode: ${{ inputs.coverage-mode }}
           coverage-source-root: ${{ inputs.coverage-source-root }}
           coverage-partition-regex: ${{ inputs.coverage-partition-regex }}

@@ -53,11 +53,14 @@ with:
   host: 'https://sonarcloud.io'
   # When set to true, includes preview versions of .NET. Default is false.
   include-preview: false
-  # Additional properties to be passed to the scanner.
+  # Additional properties to be passed to the scanner. A custom value replaces these defaults.
   parameters: >-
     -d:sonar.exclusions='**/obj/**,**/bin/**'
-    -d:sonar.sources='src/'
-    -d:sonar.tests='test/'
+    -d:sonar.coverage.exclusions='.*/**/*'
+  # Optional branch name to attribute the analysis to. Omit to retain automatic branch and pull request detection.
+  branch: ''
+  # Optional commit SHA to attribute the analysis to. Omit to retain automatic detection.
+  revision: ''
   # The maximum time in minutes to allow the job to run. Default is 15 minutes.
   timeout-minutes: 15
   # Coverage representation: opencover (default) or normalized (opt in).
@@ -70,7 +73,7 @@ with:
   coverage-max-identity-spread: ''
 ```
 
-These four optional inputs are forwarded to `sonarcloud-scan@v2`. Defaults preserve existing OpenCover consumers. To opt in, set `coverage-mode: normalized` and `coverage-source-root: src`. The workflow's existing .NET installation supplies the stable .NET 10 SDK required by normalization; the action itself installs no prerequisites.
+The four optional `coverage-*` inputs are forwarded to `sonarcloud-scan@v2`. Defaults preserve existing OpenCover consumers. To opt in, set `coverage-mode: normalized` and `coverage-source-root: src`. The workflow's existing .NET installation supplies the stable .NET 10 SDK required by normalization; the action itself installs no prerequisites.
 
 Both modes download the raw `TestResults*` artifacts once. Normalized mode generates and verifies one Sonar generic coverage report before scanner begin, then retains the existing build and finalization sequence. It configures `sonar.coverageReportPaths` and omits `sonar.cs.opencover.reportsPaths`. The default mode retains the existing OpenCover glob; both retain VSTest report ingestion.
 
@@ -78,7 +81,28 @@ The partition pattern matches paths relative to `artifacts` and groups the build
 
 The normalizer unions execution evidence and deduplicates logical source structure using the available OpenCover identities. Compiler-divergent methods can make ordinal/path correlation ambiguous; this is deterministic aggregation rather than perfect compiler-independent branch identity. Read the [shared normalizer contract and validation provenance](https://github.com/codebeltnet/sonarcloud-scan/blob/main/docs/coverage-normalization.md) before selecting a caller acceptance guard. Codecov remains a separate raw-evidence consumer.
 
-For post-release assurance, set `ref` to the exact released SHA and `configuration: Release`. Use the existing `parameters` input to set `-d:sonar.branch.name=main` and `-d:sonar.scm.revision=<released SHA>`, retaining `-d:sonar.exclusions='**/obj/**,**/bin/**'` because custom parameters replace the defaults. Set `version` to the released SemVer. Omitting the new inputs retains the triggering checkout and Debug build used by existing callers.
+#### Root-level dot directories
+
+Codebelt repositories keep complementary infrastructure, such as documentation, CI automation, NuGet configuration and tooling, in root-level directories prefixed with a period (`.docfx`, `.github`, `.nuget`). The default `-d:sonar.coverage.exclusions='.*/**/*'` leaves files beneath them out of the coverage measurement. They remain subject to static analysis.
+
+Patterns are [relative to the project base directory](https://docs.sonarsource.com/sonarqube-cloud/appendices/defining-matching-patterns) and `*` does not cross a directory delimiter, so `.docfx/app/Program.cs` is excluded while `src/App/Program.cs` and `src/.internal/Program.cs` stay eligible for coverage.
+
+A custom `parameters` value replaces both defaults. Callers that set it must include the coverage exclusion themselves, or drop the override when it only repeats defaults or sets the branch and revision.
+
+#### Analysis identity
+
+`branch` and `revision` set `sonar.branch.name` and `sonar.scm.revision` alongside `parameters`, so callers keep the shared defaults. Omit both for ordinary pull request and branch analysis; SonarQube Cloud then detects the context automatically. The workflow fails before checkout if a value contains whitespace or single quotes, or if `parameters` already sets a conflicting property.
+
+Neither input changes what is checked out. For post-release assurance, set `ref` and `revision` to the exact released SHA, `version` to the released SemVer and `branch` to `main`. For a prerelease, set `branch` to its analysis branch instead:
+
+```yaml
+with:
+  ref: ${{ needs.release.outputs.sha }}
+  configuration: Release
+  version: ${{ needs.release.outputs.version }}
+  branch: main
+  revision: ${{ needs.release.outputs.sha }}
+```
 
 ### Secrets
 
