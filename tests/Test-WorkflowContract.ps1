@@ -68,3 +68,5 @@ try {
 }
 
 Write-Host "SonarCloud reusable workflow contract passed ($($cases.Count) validation cases)."
+# The last validation case exits 1 by design; do not leak its exit code to the runner.
+exit 0
